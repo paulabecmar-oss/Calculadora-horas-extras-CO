@@ -56,6 +56,21 @@
   #informe{font-size:13px;color:var(--gris);margin:12px 0 0;text-align:center}
   #informe.mal{color:var(--alerta)}
 
+  #sugerencia{margin:12px 0 0;padding:11px 13px;border-radius:6px;background:#F3F6FC;
+    border:1px solid #D3DDF2;font-size:13.5px;line-height:1.5}
+  #sugerencia button{border:none;background:none;padding:0;font-size:inherit;font-weight:600;
+    color:var(--acento);text-decoration:underline;text-underline-offset:2px}
+  .modo{display:flex;flex-wrap:wrap;align-items:center;gap:9px 12px;margin-top:16px;
+    padding-top:14px;border-top:1px solid var(--gris-claro)}
+  .modo > span{font-size:14px;color:var(--gris)}
+  .seg{display:inline-flex;border:1px solid var(--gris-claro);border-radius:6px;overflow:hidden}
+  .seg button{border:none;border-radius:0;background:#fff;color:var(--gris);
+    font-size:13.5px;font-weight:500;padding:7px 13px}
+  .seg button+button{border-left:1px solid var(--gris-claro)}
+  .seg button.on{background:var(--tinta);color:#fff}
+  .seg button:hover{border-color:transparent}
+  #modoNota{flex-basis:100%;margin:0;font-size:12.5px;color:var(--gris)}
+
   /* ajustes y registros plegados */
   details{border-top:1px solid var(--gris-claro);margin-top:16px;padding-top:2px}
   details:first-of-type{border-top:none;margin-top:0}
@@ -161,6 +176,18 @@
   </div>
   <p id="informe"></p>
 
+  <p id="sugerencia" hidden></p>
+
+  <div class="modo">
+    <span>Cada registro es</span>
+    <div class="seg" id="seg">
+      <button type="button" data-v="turno" class="on">Un turno completo</button>
+      <button type="button" data-v="extra">Solo horas extras</button>
+    </div>
+    <input type="hidden" id="tipoDef" value="turno">
+    <p id="modoNota">Se separan las horas ordinarias de las que exceden la jornada.</p>
+  </div>
+
   <details id="dReg">
     <summary>Registros <span class="cuenta" id="cuenta"></span></summary>
     <div class="scroll">
@@ -190,12 +217,6 @@
       <label class="campo"><span>Jornada semanal</span>
         <input type="number" id="semanal" value="42" min="1" max="60" step="1">
       </label>
-      <label class="campo"><span>Cada registro cuenta como</span>
-        <select id="tipoDef">
-          <option value="turno" selected>Turno completo</option>
-          <option value="extra">Solo horas extras</option>
-        </select>
-      </label>
       <label class="campo"><span>Fecha del archivo</span>
         <select id="ordenFecha">
           <option value="auto" selected>Detectar sola</option>
@@ -213,7 +234,7 @@
         <input type="text" id="festivos" placeholder="2027-01-01, 2027-01-11">
       </label>
     </div>
-    <p class="nota"><b>Turno completo</b> separa lo ordinario de lo que excede la jornada. <b>Solo horas extras</b> trata todo el registro como suplementario y solo lo clasifica por franja y por día; úselo cuando el archivo ya es un reporte de horas extra. Puede cambiarlo registro por registro en la tabla.</p>
+    <p class="nota"><b>La jornada por turno</b> es el umbral desde el cual una hora pasa a ser extra, y solo se aplica a los registros marcados como turno completo. <b>La jornada semanal</b> únicamente sirve para avisar cuando se excede.</p>
   </details>
 </section>
 
@@ -391,6 +412,33 @@ function importar(texto){
   if(cab) n.push('encabezado omitido');
   if(malas.length) n.push(malas.length+' línea(s) sin fecha o sin las dos horas — '+malas.slice(0,2).join(' / '));
   informar(n.join(' · '),malas.length>0);
+
+  /* Registros mucho más cortos que la jornada suelen ser un reporte de horas extra */
+  if(ok && $('tipoDef').value==='turno'){
+    var prom=0,c2=cfg();
+    leer().forEach(function(f){
+      var a=f.entrada.split(':'),b=f.salida.split(':');
+      var d=(+b[0]*60+ +b[1])-(+a[0]*60+ +a[1]);
+      if(d<=0) d+=1440;
+      prom+=d;
+    });
+    prom=prom/$('filas').children.length;
+    if(prom < c2.jornada*60*0.7){
+      $('sugerencia').innerHTML='Los registros duran '+fmt(Math.round(prom))+
+        ' h en promedio, menos que la jornada de '+c2.jornada+
+        ' h, así que se están contando como ordinarios. Si el archivo ya es un reporte de horas extra, '+
+        '<button type="button" id="bCambiar">márquelo como Solo horas extras</button>.';
+      $('sugerencia').hidden=false;
+      $('bCambiar').addEventListener('click',function(){
+        ponerModo('extra');
+        $('sugerencia').hidden=true;
+      });
+    } else {
+      $('sugerencia').hidden=true;
+    }
+  } else {
+    $('sugerencia').hidden=true;
+  }
 }
 
 /* ----------------------------------------------------------------- motor */
@@ -581,6 +629,26 @@ function restaurar(cb){
 }
 
 /* ---------------------------------------------------------------- eventos */
+function ponerModo(v){
+  $('tipoDef').value=v;
+  Array.prototype.forEach.call($('seg').children,function(b){
+    b.className=(b.dataset.v===v)?'on':'';
+  });
+  $('modoNota').textContent=(v==='extra')
+    ? 'Todo el registro cuenta como trabajo suplementario. Solo se clasifica por franja y por día.'
+    : 'Se separan las horas ordinarias de las que exceden la jornada.';
+  /* también los registros ya cargados, no solo los nuevos */
+  Array.prototype.forEach.call($('filas').children,function(tr){
+    tr.querySelector('.tipo').value=v;
+  });
+  calcular();
+}
+
+$('seg').addEventListener('click',function(e){
+  var b=e.target.closest('button');
+  if(b) ponerModo(b.dataset.v);
+});
+
 $('bImportar').addEventListener('click',function(){
   var t=$('pegar').value;
   if(t.trim()) importar(t); else $('pegar').focus();
@@ -596,12 +664,13 @@ $('bEjemplo').addEventListener('click',function(){
   informar('Ejemplo cargado: un turno diurno con extra, uno que entra en la noche, uno de domingo que cruza la medianoche y uno nocturno.');
   calcular();
 });
-$('bVaciar').addEventListener('click',function(){$('filas').innerHTML='';informar('');calcular();});
+$('bVaciar').addEventListener('click',function(){
+  $('filas').innerHTML='';informar('');$('sugerencia').hidden=true;calcular();});
 $('bCsv').addEventListener('click',csv);
 $('bImprimir').addEventListener('click',function(){window.print();});
 
 $('filas').addEventListener('change',calcular);
-['noche','jornada','semanal','formato','festivos','tipoDef'].forEach(function(id){
+['noche','jornada','semanal','formato','festivos'].forEach(function(id){
   $(id).addEventListener('change',calcular);
 });
 
@@ -623,8 +692,11 @@ restaurar(function(d){
   if(d&&d.filas&&d.filas.length){
     $('noche').value=d.cfg.noche; $('jornada').value=d.cfg.jornada;
     $('semanal').value=d.cfg.semanal||42; $('formato').value=d.cfg.formato||'dec';
-    $('festivos').value=d.cfg.festivos||''; $('tipoDef').value=d.cfg.tipoDef||'turno';
+    $('festivos').value=d.cfg.festivos||'';
     $('ordenFecha').value=d.cfg.ordenFecha||'auto';
+    var v=d.cfg.tipoDef||'turno';
+    $('tipoDef').value=v;
+    Array.prototype.forEach.call($('seg').children,function(b){b.className=(b.dataset.v===v)?'on':'';});
     d.filas.forEach(fila);
     calcular();
   }
