@@ -105,6 +105,12 @@
   #reg input.desc{min-width:64px;text-align:right}
   .x{border:none;background:none;color:var(--neutro);font-size:18px;line-height:1;padding:2px 6px;cursor:pointer}
   .x:hover{color:var(--alerta);border:none}
+  th.sel,td.sel{width:1%;padding-left:2px;padding-right:2px;text-align:center}
+  #reg input[type=checkbox]{min-width:0;width:16px;height:16px;padding:0;margin:0;
+    accent-color:var(--acento);cursor:pointer;vertical-align:middle}
+  button[hidden]{display:none}
+  button.borrar{color:var(--alerta);border-color:#E4CBC7}
+  button.borrar:hover{border-color:var(--alerta)}
 
   /* resumen */
   .cifras{display:grid;grid-template-columns:repeat(auto-fit,minmax(122px,1fr));gap:1px;
@@ -192,13 +198,15 @@
     <summary>Registros <span class="cuenta" id="cuenta"></span></summary>
     <div class="scroll">
       <table id="reg">
-        <thead><tr><th>Trabajador</th><th>Fecha</th><th>Entra</th><th>Sale</th>
+        <thead><tr><th class="sel"><input type="checkbox" id="todos" title="Seleccionar todos"></th>
+          <th>Trabajador</th><th>Fecha</th><th>Entra</th><th>Sale</th>
           <th class="n">Descanso</th><th>Cuenta como</th><th></th></tr></thead>
         <tbody id="filas"></tbody>
       </table>
     </div>
     <div class="fila-btn" style="justify-content:flex-start;margin-top:12px">
-      <button id="bVaciar">Vaciar todo</button>
+      <button class="borrar" id="bBorrar" hidden>Borrar seleccionados</button>
+      <button id="bVaciar" hidden>Vaciar todo</button>
     </div>
   </details>
 
@@ -307,17 +315,30 @@ function fila(d){
   d=d||{};
   var tr=document.createElement('tr');
   tr.innerHTML=
+    '<td class="sel"><input class="marca" type="checkbox" title="Seleccionar este registro"></td>'+
     '<td><input class="nom" type="text" placeholder="Nombre" value="'+(d.nombre||'').replace(/"/g,'&quot;')+'"></td>'+
     '<td><input class="fec" type="date" value="'+(d.fecha||ymd(new Date()))+'"></td>'+
     '<td><input class="ent" type="time" value="'+(d.entrada||'08:00')+'"></td>'+
     '<td><input class="sal" type="time" value="'+(d.salida||'18:00')+'"></td>'+
     '<td class="n"><input class="desc" type="number" min="0" step="15" value="'+(d.descanso!=null?d.descanso:0)+'"></td>'+
     '<td><select class="tipo"><option value="turno">Turno completo</option><option value="extra">Solo extras</option></select></td>'+
-    '<td><button class="x" title="Quitar">&times;</button></td>';
+    '<td><button class="x" title="Borrar este registro">&times;</button></td>';
   tr.querySelector('.tipo').value=d.tipo||$('tipoDef').value;
   tr.querySelector('.x').addEventListener('click',function(){tr.remove();calcular();});
   $('filas').appendChild(tr);
   return tr;
+}
+function marcadas(){
+  return Array.prototype.filter.call($('filas').children,function(tr){
+    return tr.querySelector('.marca').checked;});
+}
+function actualizarSeleccion(){
+  var total=$('filas').children.length,n=marcadas().length;
+  $('bBorrar').hidden=!n;
+  $('bBorrar').textContent=(n===1)?'Borrar 1 registro':'Borrar '+n+' registros';
+  $('bVaciar').hidden=!total;
+  $('todos').checked=total>0&&n===total;
+  $('todos').indeterminate=n>0&&n<total;
 }
 function leer(){
   var o=[];
@@ -536,6 +557,7 @@ function calcular(){
   });
 
   $('cuenta').textContent=$('filas').children.length?('· '+$('filas').children.length):'';
+  actualizarSeleccion();
 
   if(!orden.length){ $('resultado').hidden=true; ultimo=[]; return; }
 
@@ -664,12 +686,29 @@ $('bEjemplo').addEventListener('click',function(){
   informar('Ejemplo cargado: un turno diurno con extra, uno que entra en la noche, uno de domingo que cruza la medianoche y uno nocturno.');
   calcular();
 });
+$('todos').addEventListener('change',function(){
+  var v=$('todos').checked;
+  Array.prototype.forEach.call($('filas').children,function(tr){
+    tr.querySelector('.marca').checked=v;});
+  actualizarSeleccion();
+});
+$('bBorrar').addEventListener('click',function(){
+  var m=marcadas(); if(!m.length) return;
+  m.forEach(function(tr){tr.remove();});
+  informar(m.length===1?'Se borró 1 registro.':'Se borraron '+m.length+' registros.');
+  $('sugerencia').hidden=true;calcular();
+});
 $('bVaciar').addEventListener('click',function(){
+  var n=$('filas').children.length; if(!n) return;
+  if(!confirm(n===1?'¿Borrar el registro cargado?':'¿Borrar los '+n+' registros cargados?')) return;
   $('filas').innerHTML='';informar('');$('sugerencia').hidden=true;calcular();});
 $('bCsv').addEventListener('click',csv);
 $('bImprimir').addEventListener('click',function(){window.print();});
 
-$('filas').addEventListener('change',calcular);
+$('filas').addEventListener('change',function(e){
+  if(e.target.classList.contains('marca')){actualizarSeleccion();return;}
+  calcular();
+});
 ['noche','jornada','semanal','formato','festivos'].forEach(function(id){
   $(id).addEventListener('change',calcular);
 });
